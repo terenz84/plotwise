@@ -55,3 +55,8 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# JavaScript / Vite
+node_modules/
+dist/
+*.tsbuildinfo
