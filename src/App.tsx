@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { createPlan as requestPlan, getCrops, getExamplePlan } from "./lib/api";
-import type { Crop, PlantingPlan } from "./types";
-
-const emptyPlan: PlantingPlan = {
-  widthCm: 0,
-  lengthCm: 0,
-  areaM2: 0,
-  rows: [],
-  totalPlants: 0,
-};
+import { createPlan as requestPlan } from "./lib/api";
+import { demoCrops, demoPlan, loadPlannerPreview, type CropOption } from "./data/preview";
+import type { PlantingPlan } from "./types";
 
 function App() {
   const [selectedCrops, setSelectedCrops] = useState<string[]>([
@@ -18,8 +11,10 @@ function App() {
   ]);
   const [width, setWidth] = useState("1.8");
   const [length, setLength] = useState("1.5");
-  const [crops, setCrops] = useState<Crop[]>([]);
-  const [previewPlan, setPreviewPlan] = useState<PlantingPlan>();
+  const [crops, setCrops] = useState<CropOption[]>(demoCrops);
+  const [previewPlan, setPreviewPlan] = useState<PlantingPlan>(demoPlan);
+  const [apiAvailable, setApiAvailable] = useState(false);
+  const [apiLoading, setApiLoading] = useState(true);
   const [photo, setPhoto] = useState<string>();
   const [plan, setPlan] = useState<PlantingPlan>();
   const [error, setError] = useState("");
@@ -34,24 +29,19 @@ function App() {
 
   useEffect(() => {
     let cancelled = false;
-    getCrops()
-      .then((result) => {
-        if (!cancelled) setCrops(result);
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "Non è stato possibile caricare le colture.");
-        }
-      });
-    getExamplePlan()
-      .then((result) => {
-        if (!cancelled) setPreviewPlan(result);
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "Non è stato possibile caricare l'anteprima.");
-        }
-      });
+    loadPlannerPreview().then((result) => {
+      if (cancelled) return;
+      setCrops(result.crops);
+      setPreviewPlan(result.plan);
+      setApiAvailable(result.apiAvailable);
+      setError(result.error ?? "");
+      setApiLoading(false);
+    }).catch((cause: unknown) => {
+      if (cancelled) return;
+      setApiAvailable(false);
+      setApiLoading(false);
+      setError(cause instanceof Error ? cause.message : "Non è stato possibile caricare l'anteprima.");
+    });
     return () => {
       cancelled = true;
     };
@@ -78,7 +68,9 @@ function App() {
     setSelectedCrops((current) =>
       current.includes(id)
         ? current.filter((cropId) => cropId !== id)
-        : [...current, id],
+        : current.length < 8
+          ? [...current, id]
+          : current,
     );
   }
 
@@ -109,7 +101,7 @@ function App() {
     }
   }
 
-  const visiblePlan = plan ?? previewPlan ?? emptyPlan;
+  const visiblePlan = plan ?? previewPlan;
 
   return (
     <main>
@@ -227,8 +219,8 @@ function App() {
               </div>
             </section>
             {error && <p className="error-message" role="alert">{error}</p>}
-            <button className="submit-button" type="submit" disabled={loading || crops.length === 0}>
-              {loading ? "Stiamo preparando il tuo piano…" : "Disegna il mio orto"} <span aria-hidden="true">→</span>
+            <button className="submit-button" type="submit" disabled={loading || apiLoading || !apiAvailable}>
+              {loading ? "Stiamo preparando il tuo piano…" : apiLoading ? "Caricamento colture…" : apiAvailable ? "Disegna il mio orto" : "API non disponibile"} <span aria-hidden="true">→</span>
             </button>
             <p className="submit-note">Gratuito, senza registrazione.</p>
           </div>

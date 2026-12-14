@@ -8,6 +8,9 @@ type PlanInput = {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
+  if (!response.headers.get("content-type")?.includes("json")) {
+    throw new Error("Il servizio non espone l'API JSON ASP.NET Core.");
+  }
   const result: unknown = await response.json();
   if (!response.ok) {
     const message = result && typeof result === "object" &&
