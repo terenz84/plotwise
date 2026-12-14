@@ -1,47 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { crops } from "./data/crops";
-import type { PlantingPlan } from "./lib/plan";
+import { createPlan as requestPlan, getCrops, getExamplePlan } from "./lib/api";
+import type { Crop, PlantingPlan } from "./types";
 
-const examplePlan: PlantingPlan = {
-  widthCm: 180,
-  lengthCm: 150,
-  areaM2: 2.7,
-  rows: [
-    {
-      cropId: "pomodoro",
-      cropName: "Pomodoro",
-      emoji: "🍅",
-      color: "#e87853",
-      spacingCm: 45,
-      rowSpacingCm: 70,
-      plants: 4,
-      yCm: 35,
-    },
-    {
-      cropId: "lattuga",
-      cropName: "Lattuga",
-      emoji: "🥬",
-      color: "#a7bd79",
-      spacingCm: 25,
-      rowSpacingCm: 30,
-      plants: 7,
-      yCm: 85,
-    },
-    {
-      cropId: "basilico",
-      cropName: "Basilico",
-      emoji: "🌿",
-      color: "#8aa789",
-      spacingCm: 25,
-      rowSpacingCm: 30,
-      plants: 7,
-      yCm: 115,
-    },
-  ],
-  totalPlants: 18,
+const emptyPlan: PlantingPlan = {
+  widthCm: 0,
+  lengthCm: 0,
+  areaM2: 0,
+  rows: [],
+  totalPlants: 0,
 };
-
-type ApiError = { error: string };
 
 function App() {
   const [selectedCrops, setSelectedCrops] = useState<string[]>([
@@ -51,6 +18,8 @@ function App() {
   ]);
   const [width, setWidth] = useState("1.8");
   const [length, setLength] = useState("1.5");
+  const [crops, setCrops] = useState<Crop[]>([]);
+  const [previewPlan, setPreviewPlan] = useState<PlantingPlan>();
   const [photo, setPhoto] = useState<string>();
   const [plan, setPlan] = useState<PlantingPlan>();
   const [error, setError] = useState("");
@@ -62,6 +31,31 @@ function App() {
       if (photo) URL.revokeObjectURL(photo);
     };
   }, [photo]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getCrops()
+      .then((result) => {
+        if (!cancelled) setCrops(result);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : "Non è stato possibile caricare le colture.");
+        }
+      });
+    getExamplePlan()
+      .then((result) => {
+        if (!cancelled) setPreviewPlan(result);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : "Non è stato possibile caricare l'anteprima.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function choosePhoto(file?: File) {
     if (!file) return;
@@ -84,9 +78,7 @@ function App() {
     setSelectedCrops((current) =>
       current.includes(id)
         ? current.filter((cropId) => cropId !== id)
-        : current.length < 8
-          ? [...current, id]
-          : current,
+        : [...current, id],
     );
   }
 
@@ -96,20 +88,12 @@ function App() {
     setLoading(true);
     setPlan(undefined);
     try {
-      const response = await fetch("/api/generate-plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          widthCm: Number(width.replace(",", ".")) * 100,
-          lengthCm: Number(length.replace(",", ".")) * 100,
-          cropIds: selectedCrops,
-        }),
+      const result = await requestPlan({
+        widthCm: Number(width.replace(",", ".")) * 100,
+        lengthCm: Number(length.replace(",", ".")) * 100,
+        cropIds: selectedCrops,
       });
-      const result = (await response.json()) as PlantingPlan | ApiError;
-      if (!response.ok) {
-        throw new Error("error" in result ? result.error : "Errore imprevisto.");
-      }
-      setPlan(result as PlantingPlan);
+      setPlan(result);
       window.setTimeout(
         () => document.getElementById("il-tuo-piano")?.scrollIntoView({ behavior: "smooth" }),
         80,
@@ -125,7 +109,7 @@ function App() {
     }
   }
 
-  const visiblePlan = plan ?? examplePlan;
+  const visiblePlan = plan ?? previewPlan ?? emptyPlan;
 
   return (
     <main>
@@ -243,7 +227,7 @@ function App() {
               </div>
             </section>
             {error && <p className="error-message" role="alert">{error}</p>}
-            <button className="submit-button" type="submit" disabled={loading}>
+            <button className="submit-button" type="submit" disabled={loading || crops.length === 0}>
               {loading ? "Stiamo preparando il tuo piano…" : "Disegna il mio orto"} <span aria-hidden="true">→</span>
             </button>
             <p className="submit-note">Gratuito, senza registrazione.</p>

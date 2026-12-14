@@ -1,18 +1,24 @@
-# Fase 1: Compilazione di React/TypeScript
-FROM node:20-alpine AS builder
-WORKDIR /app
+FROM node:22-alpine AS frontend-build
+WORKDIR /frontend
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 COPY . .
 RUN npm run build
 
-# Fase 2: Distribuzione tramite Nginx
-FROM nginx:alpine
-# NOTA: Se usi Vite, la cartella compilata è '/app/dist'. Se usi Create React App è '/app/build'.
-COPY --from=builder /app/dist /usr/share/nginx/html
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api-build
+WORKDIR /src
+COPY backend/Plotwise.Api/Plotwise.Api.csproj backend/Plotwise.Api/
+RUN dotnet restore backend/Plotwise.Api/Plotwise.Api.csproj
+COPY backend/Plotwise.Api/ backend/Plotwise.Api/
+RUN dotnet publish backend/Plotwise.Api/Plotwise.Api.csproj \
+    --configuration Release \
+    --no-restore \
+    --output /app/publish
 
-# Configura Nginx per ascoltare sulla porta 8080 (obbligatoria per Cloud Run)
-RUN sed -i 's/listen\(.*\)80;/listen 8080;/g' /etc/nginx/conf.d/default.conf
-
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+ENV ASPNETCORE_HTTP_PORTS=8080
+COPY --from=api-build /app/publish .
+COPY --from=frontend-build /frontend/dist ./wwwroot
 EXPOSE 8080
-CMD ["nginx", "-g", "daemon off;"]
+ENTRYPOINT ["dotnet", "Plotwise.Api.dll"]
